@@ -7,7 +7,7 @@ project ships the same way and secrets are configured **once**.
 
 | Workflow | Purpose | Latest tag | Secrets the caller needs |
 | --- | --- | --- | --- |
-| [`build-deploy.yml`](.github/workflows/build-deploy.yml)<br>`.github/workflows/build-deploy.yml` | Build a Docker image, push it to the registry, commit its tag into the GitOps repo. | `2.1.0` | **Org:** `REGISTRY_USER`, `REGISTRY_PASSWORD` (always); `GITOPS_DEPLOY_KEY` (only when `deploy: true`) |
+| [`build-deploy.yml`](.github/workflows/build-deploy.yml)<br>`.github/workflows/build-deploy.yml` | Build a Docker image, push it to the registry, commit its tag into the GitOps repo. | `2.4.0` | **Org:** `REGISTRY_USER`, `REGISTRY_PASSWORD` (always); `GITOPS_DEPLOY_KEY` (only when `deploy: true`) |
 | [`android-release.yml`](.github/workflows/android-release.yml)<br>`.github/workflows/android-release.yml` | Build a signed Android APK, tag the repo with the `versionName`, publish a GitHub release with the APK. | `2.2.0` | **Repo** (per app): `KEYSTORE_BASE64`, `KEYSTORE_PROPERTIES_BASE64` |
 | [`flyway-release.yml`](.github/workflows/flyway-release.yml)<br>`.github/workflows/flyway-release.yml` | Release a Flyway migrations image: next `x.y.z` version → validate → build & push (no deploy) → tag the repo. | `2.3.0` | **Org:** `REGISTRY_USER`, `REGISTRY_PASSWORD` |
 | [`flyway-validate.yml`](.github/workflows/flyway-validate.yml)<br>`.github/workflows/flyway-validate.yml` | Apply the migrations to a throwaway Postgres along the fresh and upgrade paths, and require both to end in the same schema. For pull requests; `flyway-release.yml` runs it too. | `2.3.0` | *none* |
@@ -103,6 +103,26 @@ nothing changes for existing callers.
 file in the GitOps repo, and an artifact that is not deployed as its own workload has
 no such file. The deploy job refuses to run without it.
 
+## Monorepos: building one folder
+
+By default the whole repository is the build context and `Dockerfile` at its root is
+built. A repository holding several images passes **`context`** (and, when the
+Dockerfile is not inside that folder, **`dockerfile`**), one caller workflow per
+image:
+
+```yaml
+with:
+  image_name: taric-tsearch-sk
+  context: infra/tsearch-sk          # -> builds infra/tsearch-sk/Dockerfile
+  image_version: 25.2.3-1-1
+  deploy: false
+```
+
+Each image gets its own build cache (scoped by `image_name`), so images of one
+repository never evict each other's layers. The commit-derived tag (`sha-<sha>`) is
+the repository's commit, shared by all its images: pass `image_version` when an image
+should only get a new tag when it actually changes.
+
 ## Pinning an init container's tag
 
 The other half of that story: the migrations image is built by its own repository and
@@ -141,7 +161,7 @@ Callers pin a **tag**, not `@main`, so a project's pipeline never changes under 
 unexpectedly:
 
 ```yaml
-uses: Kovospace/kovostack-github-workflows/.github/workflows/build-deploy.yml@2.3.0
+uses: Kovospace/kovostack-github-workflows/.github/workflows/build-deploy.yml@2.4.0
 ```
 
 Convention:
@@ -154,7 +174,7 @@ Convention:
   tag (`git ls-remote --tags origin`) for a new caller.
 
   ```bash
-  git tag 2.4.0 && git push origin 2.4.0   # immutable release
+  git tag 2.5.0 && git push origin 2.5.0   # immutable release
   ```
 
 - Breaking change to inputs/secrets → bump the major (`3.0.0`); callers move when
@@ -188,7 +208,7 @@ on:
       deploy: { description: 'Commit the tag to GitOps', type: boolean, default: true }
 jobs:
   pipeline:
-    uses: Kovospace/kovostack-github-workflows/.github/workflows/build-deploy.yml@2.3.0
+    uses: Kovospace/kovostack-github-workflows/.github/workflows/build-deploy.yml@2.4.0
     with:
       image_name: <project-image-name>     # -> <registry>/apps/<project-image-name>
       app_namespace: <k8s-app-namespace>   # -> versions/<k8s-app-namespace>.yaml

@@ -30,6 +30,21 @@ on:
         type: string
         required: false
         default: ''
+      context:
+        description: >-
+          Build context, relative to the repository root. A monorepo builds each of
+          its images from its own folder (services/api, infra/tsearch-sk, …); the
+          default keeps building the whole repository.
+        type: string
+        required: false
+        default: '.'
+      dockerfile:
+        description: >-
+          Dockerfile to build, relative to the repository root. Empty = Dockerfile
+          inside the build context.
+        type: string
+        required: false
+        default: ''
       image_version:
         description: >-
           Tag to publish the image under, instead of sha-<short sha>. Use it when
@@ -143,12 +158,15 @@ jobs:
       - name: Build and push
         uses: docker/build-push-action@v6
         with:
-          context: .
+          context: ${{ inputs.context }}
+          file: ${{ inputs.dockerfile != '' && inputs.dockerfile || format('{0}/Dockerfile', inputs.context) }}
           push: true
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
-          cache-from: type=gha
-          cache-to: type=gha,mode=max
+          # one cache per image: several images built from one repository (a
+          # monorepo) would otherwise overwrite each other's layers
+          cache-from: type=gha,scope=${{ inputs.image_name }}
+          cache-to: type=gha,mode=max,scope=${{ inputs.image_name }}
 
   deploy:
     runs-on: ubuntu-latest
